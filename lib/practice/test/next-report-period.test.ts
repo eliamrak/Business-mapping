@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { planNextReportPeriod, type StructuralReportRow, type StructuralSnapshot } from "../src/hub/next-report-period.ts";
+import { planNextReportPeriod, reconciliationServicePeriods, type StructuralReportRow, type StructuralSnapshot } from "../src/hub/next-report-period.ts";
 import type { ImportDeclarations } from "../src/hub/import-declarations.ts";
 import { prepareBillingChargeResolution } from "../src/hub/billing-evidence.ts";
 import { billingChargeResolutionSchema, type BillingChargeResolution } from "../src/hub/billing-resolution.ts";
@@ -67,6 +67,10 @@ test("a saved two-period file can reconcile together after explicit coverage con
   const plan = planNextReportPeriod({ ...f, confirmedBatchThrough: "2026-11-18" });
   assert.equal(plan.status, "ready", plan.reasons.join(" "));
   assert.deepEqual(plan.period, { start: "2026-10-22", end: "2026-11-18", payDate: "2026-11-19" });
+  assert.deepEqual(reconciliationServicePeriods(plan.period!.start, plan.period!.end), [
+    { start: "2026-10-22", end: "2026-11-04", payDate: "2026-11-05" },
+    { start: "2026-11-05", end: "2026-11-18", payDate: "2026-11-19" },
+  ]);
   assert.deepEqual(plan.data!.sourceSets.slice(0, 2), f.storedDeclarations.data.sourceSets);
   assert.ok(plan.data!.sourceSets.slice(2).every(set => set.end === "2026-11-18"));
   assert.equal(planNextReportPeriod({ ...f, confirmedBatchThrough: "2026-12-02" }).status, "blocked");
