@@ -210,7 +210,10 @@ test("a confirmed two-period batch advances both coverage declarations atomicall
   assert.deepEqual(state.packages, before.packages);
   assert.deepEqual(state.writes, ["declarations", "audit"]);
   assert.equal(state.audits[0].detail.nextPeriod.confirmedBatchThrough, "2026-10-21");
-  assert.equal(state.audits[0].detail.nextPeriod.period.start, "2026-09-24");
+  assert.deepEqual(state.audits[0].detail.nextPeriod.periods, [
+    { start: "2026-09-24", end: "2026-10-07", payDate: "2026-10-08" },
+    { start: "2026-10-08", end: "2026-10-21", payDate: "2026-10-22" },
+  ]);
 });
 
 function savedPhoneZeroPeriod() {
