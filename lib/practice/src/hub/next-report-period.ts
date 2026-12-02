@@ -59,6 +59,19 @@ const shift = (date: string, days: number) => new Date(Date.parse(date + "T12:00
 const validDate = (date: string) => /^\d{4}-\d{2}-\d{2}$/.test(date)
   && Number.isFinite(Date.parse(date + "T12:00:00Z"))
   && new Date(date + "T12:00:00Z").toISOString().slice(0, 10) === date;
+/** Enumerate the biweekly windows covered by a reconciliation. The batch itself is not a pay period. */
+export function reconciliationServicePeriods(start: string, end: string): { start: string; end: string; payDate: string }[] {
+  if (!validDate(start) || !validDate(end) || start > end
+    || canonicalServicePeriod(start).start !== start || canonicalServicePeriod(end).end !== end) return [];
+  const periods: { start: string; end: string; payDate: string }[] = [];
+  for (let cursor = start; cursor <= end;) {
+    const period = canonicalServicePeriod(cursor);
+    cursor = shift(period.end, 1);
+    periods.push({ ...period, payDate: cursor });
+  }
+  return periods;
+}
+
 const kinds = ["attendance", "billing"] as const;
 const text = (value?: string | null) => normalizeProviderLabel(value ?? "");
 
