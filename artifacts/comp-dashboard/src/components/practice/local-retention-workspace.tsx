@@ -470,12 +470,12 @@ export default function LocalRetentionWorkspace({
       newSourceIds: sourceIds, today, billingResolutions: history.billingResolutions ?? [] });
   }
 
-  async function persistPeriod(history: StoredImportHistory, packageId: string, sourceIds: string[], plan: NextReportPeriodPlan, receipt: string) {
+  async function persistPeriod(history: StoredImportHistory, packageId: string, sourceIds: string[], plan: NextReportPeriodPlan, receipt: string, confirmedBatchThrough?: string) {
     if (plan.status !== "ready" || !plan.data || !plan.period || !history.declarations) return false;
     setFeedback({ stage: "saving", detail: `Report rows are saved. Reconciling ${plan.period.start} through ${plan.period.end}.` });
     try {
       const saved = await customFetch<StoredImportHistory>("/api/practice-imports/declarations", { method: "PUT", body: JSON.stringify({
-        expectedRevision: history.declarations.revision, confirmed: true, data: plan.data, nextPeriod: { packageId, sourceIds, teamId },
+        expectedRevision: history.declarations.revision, confirmed: true, data: plan.data, nextPeriod: { packageId, sourceIds, teamId, confirmedBatchThrough },
       }) });
       applySavedHistory(saved);
       setFeedback({ stage: "saved", detail: `${receipt} Reporting period ${plan.period.start} through ${plan.period.end} reconciled; ${plan.carryover.matched} prior-period rows matched without adding them again.` });
@@ -491,10 +491,16 @@ export default function LocalRetentionWorkspace({
     }
   }
 
-  async function reconcileSavedPeriod() {
-    if (busy || feedback.stage === "unconfirmed" || !periodPlan || periodPlan.status !== "ready" || !latestPackage?.sourceIds) return;
+  async function reconcileSavedPeriod(confirmedBatchThrough?: string) {
+    if (busy || feedback.stage === "unconfirmed" || !periodPlan || !latestPackage?.sourceIds) return;
+    const plan = confirmedBatchThrough ? planNextReportPeriod({ snapshots, storedDeclarations: declarations, roster, teamId,
+      newSourceIds: latestPackage.sourceIds, today, billingResolutions: storedBillingResolutions, confirmedBatchThrough }) : periodPlan;
+    if (plan.status !== "ready") {
+      if (confirmedBatchThrough) setError(plan.reasons.join(" "));
+      return;
+    }
     setBusy(true); setError("");
-    try { await persistPeriod(currentHistory, latestPackage.packageId, latestPackage.sourceIds, periodPlan, "Existing report rows remain saved."); }
+    try { await persistPeriod(currentHistory, latestPackage.packageId, latestPackage.sourceIds, plan, "Existing report rows remain saved.", confirmedBatchThrough); }
     finally { setBusy(false); }
   }
 
@@ -742,13 +748,18 @@ export default function LocalRetentionWorkspace({
           {["loading", "validating", "saving"].includes(feedback.stage) && <progress aria-label={importFeedbackTitle(feedback)} />}
         </div>
         {periodPlan && periodPlan.status !== "up-to-date" && <div className="pw-period-reconcile" aria-label="Saved report period reconciliation">
-          <strong>{periodPlan.period ? `Expected next period · ${periodPlan.period.start} – ${periodPlan.period.end}` : "Saved report needs review"}</strong>
+          <strong>{periodPlan.reviewBatchThrough && periodPlan.period ? `Saved report batch · ${periodPlan.period.start} – ${periodPlan.reviewBatchThrough}`
+            : periodPlan.period ? `Reporting coverage · ${periodPlan.period.start} – ${periodPlan.period.end}` : "Saved report needs review"}</strong>
           {periodPlan.carryover.rows > 0 && <p>{periodPlan.carryover.matched} / {periodPlan.carryover.rows} prior-period rows match{periodPlan.carryover.conflicts > 0 ? `; ${periodPlan.carryover.conflicts} need review` : ""}.</p>}
           {periodPlan.status === "ready" && periodPlan.period ? <>
             <p>Original records stay intact.</p>
-            <button type="button" className="pw-button pw-primary" disabled={busy || feedback.stage === "unconfirmed"} onClick={() => void reconcileSavedPeriod()}>Reconcile this period</button>
+            <button type="button" className="pw-button pw-primary" disabled={busy || feedback.stage === "unconfirmed"} onClick={() => void reconcileSavedPeriod()}>Reconcile saved reports</button>
           </> : <>
             <p>{periodPlan.reasons[0] ?? "The saved report could not be reconciled. Reload saved history before trying again."}</p>
+            {periodPlan.reviewBatchThrough && <button type="button" className="pw-button pw-primary"
+              disabled={busy || feedback.stage === "unconfirmed"} onClick={() => void reconcileSavedPeriod(periodPlan.reviewBatchThrough)}>
+              Confirm both full reports and reconcile
+            </button>}
             {periodPlan.reasons.some(reason => /billing/i.test(reason)) && <a href="#import-billing-review" onClick={() => openReview("import-billing-review")}>Review billing conflicts</a>}
             {periodPlan.reasons.length > 1 && <details><summary>More review details</summary>{periodPlan.reasons.slice(1).map(reason => <p key={reason}>{reason}</p>)}</details>}
             <details><summary>Source receipt</summary>

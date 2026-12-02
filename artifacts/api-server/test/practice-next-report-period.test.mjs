@@ -185,6 +185,34 @@ test("ready PUT rederives Oct 8-21 from the Oct 12 frozen end, matches 25 copies
   assert.ok(state.queries.every(q => !/UPDATE "?clinicians|UPDATE "?practice_import_snapshots|DELETE|ALTER|CREATE TABLE/.test(q.sql)));
 });
 
+test("a confirmed two-period batch advances both coverage declarations atomically without changing originals", async () => {
+  reset();
+  for (const set of state.saved.data.sourceSets) set.end = "2026-09-23";
+  for (const kind of ["attendance", "billing"]) {
+    const old = state.snapshots.find(s => s.kind === kind && s.packageImportId === "prior");
+    old.coverageEnd = "2026-09-23";
+    old.rows = [row("synthetic-old", "2026-09-22")];
+    old.rowCount = old.rows.length;
+    const next = state.snapshots.find(s => s.kind === kind && s.packageImportId === "next");
+    next.coverageStart = "2026-09-24";
+    next.rows = [row("synthetic-first", "2026-09-24"), row("synthetic-second", "2026-10-08"), row("synthetic-last", "2026-10-21")];
+    next.rowCount = next.rows.length;
+  }
+  const payload = proposal();
+  await reviewWithoutWrites(payload, /both full reports/i);
+  payload.nextPeriod.confirmedBatchThrough = "2026-10-07";
+  await reviewWithoutWrites(payload, /no longer match/i);
+  payload.nextPeriod.confirmedBatchThrough = "2026-10-21";
+  const before = durable(), response = await call(put, payload);
+  assert.equal(response.statusCode, 200, JSON.stringify(response.body));
+  assert.equal(response.body.declarations.revision, 5);
+  assert.deepEqual(state.snapshots, before.snapshots);
+  assert.deepEqual(state.packages, before.packages);
+  assert.deepEqual(state.writes, ["declarations", "audit"]);
+  assert.equal(state.audits[0].detail.nextPeriod.confirmedBatchThrough, "2026-10-21");
+  assert.equal(state.audits[0].detail.nextPeriod.period.start, "2026-09-24");
+});
+
 function savedPhoneZeroPeriod() {
   reset();
   const phone = { ...row("synthetic-consultation", "2026-10-08", "synthetic-phone-original"),

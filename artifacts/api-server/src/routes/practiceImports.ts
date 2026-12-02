@@ -645,7 +645,7 @@ router.post("/practice-imports/billing-resolutions", async (req, res) => {
 
 router.put("/practice-imports/declarations", async (req, res) => {
   const parsed = z.object({ expectedRevision: z.number().int().nonnegative(), confirmed: z.literal(true), data: importDeclarationsSchema,
-    nextPeriod: z.object({ packageId: z.string().min(1).max(200), sourceIds: z.array(z.string().regex(/^(attendance|billing)-[0-9a-f]{8,64}$/)).length(2), teamId: z.number().int().positive().nullable() }).strict().optional(),
+    nextPeriod: z.object({ packageId: z.string().min(1).max(200), sourceIds: z.array(z.string().regex(/^(attendance|billing)-[0-9a-f]{8,64}$/)).length(2), teamId: z.number().int().positive().nullable(), confirmedBatchThrough: dateSchema.optional() }).strict().optional(),
   }).strict().safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: "Enter explicit provider mappings, source-set dates and confirmation." });
   const { practiceId, accountId, actor } = scope(res);
@@ -664,7 +664,7 @@ router.put("/practice-imports/declarations", async (req, res) => {
       eq(practiceImportSnapshotsTable.practiceId, practiceId), eq(practiceImportSnapshotsTable.accountId, accountId), eq(practiceImportSnapshotsTable.active, 1),
     ));
     const snapshots = active.map(snapshotFromRow);
-    let nextPeriodAudit: { period: { start: string; end: string; payDate: string } | null; sourceIds: string[]; carryover: { rows: number; matched: number; conflicts: number } } | null = null;
+    let nextPeriodAudit: { period: { start: string; end: string; payDate: string } | null; sourceIds: string[]; carryover: { rows: number; matched: number; conflicts: number }; confirmedBatchThrough?: string } | null = null;
     if (parsed.data.nextPeriod) {
       const packages = await tx.select().from(practiceImportPackagesTable).where(and(
         eq(practiceImportPackagesTable.practiceId, practiceId), eq(practiceImportPackagesTable.accountId, accountId), eq(practiceImportPackagesTable.active, 1),
@@ -675,10 +675,12 @@ router.put("/practice-imports/declarations", async (req, res) => {
         return { status: "next-period-review" as const, reasons: ["This source pair does not match the saved upload. Reload saved history before reconciling."], period: null };
       const journal = await readBillingResolutionJournal(tx, practiceId, accountId);
       const plan = planNextReportPeriod({ snapshots, storedDeclarations: old, roster, teamId: parsed.data.nextPeriod.teamId,
-        newSourceIds: parsed.data.nextPeriod.sourceIds, today: new Date().toISOString().slice(0, 10), billingResolutions: journal.billingResolutions });
+        newSourceIds: parsed.data.nextPeriod.sourceIds, today: new Date().toISOString().slice(0, 10), billingResolutions: journal.billingResolutions,
+        confirmedBatchThrough: parsed.data.nextPeriod.confirmedBatchThrough });
       if (plan.status !== "ready" || !plan.data || stableJson(plan.data) !== stableJson(data))
         return { status: "next-period-review" as const, reasons: plan.reasons.length ? plan.reasons : ["The reporting-period proposal changed. Reload saved history before reconciling."], period: plan.period };
-      nextPeriodAudit = { period: plan.period, sourceIds: parsed.data.nextPeriod.sourceIds, carryover: plan.carryover };
+      nextPeriodAudit = { period: plan.period, sourceIds: parsed.data.nextPeriod.sourceIds, carryover: plan.carryover,
+        ...(parsed.data.nextPeriod.confirmedBatchThrough ? { confirmedBatchThrough: parsed.data.nextPeriod.confirmedBatchThrough } : {}) };
     }
     if (validateHistoricalBillingProviders(data, roster, snapshots).length) return "historical";
     for (const provider of data.historicalBillingProviders ?? []) {

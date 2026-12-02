@@ -30,6 +30,7 @@ export type StructuralSnapshot = {
   readonly importedAt?: string;
   readonly coverageStart: string;
   readonly coverageEnd: string;
+  readonly reportCoverage?: { readonly start: string; readonly end: string; readonly complete: true } | null;
   readonly rows: readonly StructuralReportRow[];
 };
 export type NextReportPeriodInput = {
@@ -41,11 +42,14 @@ export type NextReportPeriodInput = {
   readonly newSourceIds: readonly string[];
   readonly today: string;
   readonly billingResolutions?: readonly BillingResolution[];
+  /** End date of the full report range explicitly confirmed by the operator. */
+  readonly confirmedBatchThrough?: string;
 };
 export type NextReportPeriodPlan = {
   status: "ready" | "blocked" | "up-to-date";
   period: { start: string; end: string; payDate: string } | null;
   data?: ImportDeclarations;
+  reviewBatchThrough?: string;
   reasons: string[];
   carryover: { rows: number; matched: number; conflicts: number };
 };
@@ -136,7 +140,8 @@ export function planNextReportPeriod(input: NextReportPeriodInput): NextReportPe
     return kinds.every((kind) => scope.every((id) => fullyCovers(kind, id, start, end)));
   });
   if (!through) { issue("No shared fully ended canonical period is proven by the frozen attendance and billing sets."); return result; }
-  const period = canonicalServicePeriod(shift(through, 1));
+  const next = canonicalServicePeriod(shift(through, 1));
+  let period = next;
   result.period = { ...period, payDate: shift(period.end, 1) };
   const alreadyIncluded = selected.every((source) => data.sourceSets.some((set) => set.kind === source.kind
     && set.snapshotIds.includes(source.id) && set.start <= canonicalServicePeriod(through).start && set.end >= through
@@ -155,6 +160,43 @@ export function planNextReportPeriod(input: NextReportPeriodInput): NextReportPe
       issue(`Selected ${source.kind} is an existing excluded or previously reviewed source from before the last declaration confirmation; review its inclusion explicitly.`);
   }
   if (result.reasons.length) return result;
+
+  // Observed service dates can suggest a batch, but cannot prove a complete report.
+  // Keep both saved sources whole; never certify a prefix while their later rows are present.
+  const validProof = (source: StructuralSnapshot) => {
+    const proof = source.reportCoverage;
+    return proof?.complete === true && validDate(proof.start) && validDate(proof.end)
+      && proof.start <= next.start && proof.start <= source.coverageStart && proof.end >= source.coverageEnd
+      && proof.end <= today ? proof : null;
+  };
+  const proofs = selected.map(validProof);
+  const proofEnd = proofs.every(p => p !== null)
+    ? proofs.map(p => p!.end).sort()[0] : null;
+  const canonicalEndAtOrBefore = (date: string) => {
+    const window = canonicalServicePeriod(date);
+    return window.end <= date ? window.end : shift(window.start, -1);
+  };
+  const provenThrough = proofEnd ? canonicalEndAtOrBefore(proofEnd) : null;
+  const observedEnds = selected.map(source => source.coverageEnd);
+  // A review suggestion is not an approval. Only offer the unambiguous all-row
+  // boundary when both reports reach that same canonical end.
+  const candidate = observedEnds[0];
+  const reviewThrough = validDate(candidate) && candidate > next.end && candidate < today
+    && observedEnds.every(end => end === candidate) && canonicalServicePeriod(candidate).end === candidate
+    && selected.every(source => validDate(source.coverageStart) && source.coverageStart <= next.end)
+    ? candidate : null;
+  if (input.confirmedBatchThrough !== undefined && input.confirmedBatchThrough !== reviewThrough) {
+    issue("The saved reports no longer match the confirmed batch dates. Reload saved history and review again.");
+    return result;
+  }
+  const batchEnd = provenThrough && provenThrough > next.end && observedEnds.every(end => end <= provenThrough)
+    ? provenThrough : input.confirmedBatchThrough;
+  const needsBatchConfirmation = !batchEnd && reviewThrough !== null;
+  const batchCandidate = batchEnd ?? reviewThrough;
+  if (batchCandidate) {
+    period = { start: next.start, end: batchCandidate };
+    result.period = { ...period, payDate: shift(period.end, 1) };
+  }
   if (period.end > today) issue(`Next service period ${period.start} through ${period.end} has not ended.`);
 
   const oldIds = new Set(data.sourceSets.flatMap((set) => set.snapshotIds));
@@ -308,6 +350,11 @@ export function planNextReportPeriod(input: NextReportPeriodInput): NextReportPe
   if (result.reasons.length) return result;
   const proposal = importDeclarationsSchema.safeParse(data);
   if (!proposal.success) { issue("The combined frozen source proposal exceeds declaration limits or requires review."); return result; }
+  if (needsBatchConfirmation) {
+    result.reviewBatchThrough = period.end;
+    issue(`Both files contain multiple reporting periods. Confirm that both full reports cover ${period.start} through ${period.end} to reconcile them together.`);
+    return result;
+  }
   result.status = "ready";
   result.data = proposal.data;
   return result;
