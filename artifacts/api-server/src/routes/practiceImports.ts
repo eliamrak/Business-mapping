@@ -15,7 +15,7 @@ import { importDeclarationsSchema, normalizeProviderLabel, prepareBillingChargeR
   resolveImportedProvider, bindBillingResolutions, resolveHistoricalBillingProvider,
   prepareBillingCodeResolution, acceptedBillingCodeRow, billingCodeHashConflicts, billingEncounterKey, isBillingCodeResolution, billingCodeResolutionSchema,
   semanticServiceCode,
-  validateHistoricalBillingProviders, restoreHistoricalBillingProviders, unverifiedDeletionMarker, deletionMarkerGuidance, legacyServiceCodes, planNextReportPeriod, type StoredImportDeclarations, type BillingChargeResolution } from "@workspace/practice/hub";
+  validateHistoricalBillingProviders, restoreHistoricalBillingProviders, unverifiedDeletionMarker, deletionMarkerGuidance, legacyServiceCodes, planNextReportPeriod, reconciliationServicePeriods, type StoredImportDeclarations, type BillingChargeResolution } from "@workspace/practice/hub";
 
 const router = Router();
 
@@ -664,7 +664,7 @@ router.put("/practice-imports/declarations", async (req, res) => {
       eq(practiceImportSnapshotsTable.practiceId, practiceId), eq(practiceImportSnapshotsTable.accountId, accountId), eq(practiceImportSnapshotsTable.active, 1),
     ));
     const snapshots = active.map(snapshotFromRow);
-    let nextPeriodAudit: { period: { start: string; end: string; payDate: string } | null; sourceIds: string[]; carryover: { rows: number; matched: number; conflicts: number }; confirmedBatchThrough?: string } | null = null;
+    let nextPeriodAudit: { periods?: ReturnType<typeof reconciliationServicePeriods>; period: { start: string; end: string; payDate: string } | null; sourceIds: string[]; carryover: { rows: number; matched: number; conflicts: number }; confirmedBatchThrough?: string } | null = null;
     if (parsed.data.nextPeriod) {
       const packages = await tx.select().from(practiceImportPackagesTable).where(and(
         eq(practiceImportPackagesTable.practiceId, practiceId), eq(practiceImportPackagesTable.accountId, accountId), eq(practiceImportPackagesTable.active, 1),
@@ -679,7 +679,8 @@ router.put("/practice-imports/declarations", async (req, res) => {
         confirmedBatchThrough: parsed.data.nextPeriod.confirmedBatchThrough });
       if (plan.status !== "ready" || !plan.data || stableJson(plan.data) !== stableJson(data))
         return { status: "next-period-review" as const, reasons: plan.reasons.length ? plan.reasons : ["The reporting-period proposal changed. Reload saved history before reconciling."], period: plan.period };
-      nextPeriodAudit = { period: plan.period, sourceIds: parsed.data.nextPeriod.sourceIds, carryover: plan.carryover,
+      const periods = plan.period ? reconciliationServicePeriods(plan.period.start, plan.period.end) : [];
+      nextPeriodAudit = { period: plan.period, ...(periods.length > 1 ? { periods } : {}), sourceIds: parsed.data.nextPeriod.sourceIds, carryover: plan.carryover,
         ...(parsed.data.nextPeriod.confirmedBatchThrough ? { confirmedBatchThrough: parsed.data.nextPeriod.confirmedBatchThrough } : {}) };
     }
     if (validateHistoricalBillingProviders(data, roster, snapshots).length) return "historical";
