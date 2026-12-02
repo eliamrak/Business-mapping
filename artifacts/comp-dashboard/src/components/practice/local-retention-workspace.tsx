@@ -9,7 +9,7 @@ import {
 import { ApiError, customFetch } from "@workspace/api-client-react";
 import { Download, Save, RefreshCw, Upload } from "lucide-react";
 import type { StoredImportDeclarations, BillingResolution } from "@workspace/practice/hub";
-import { bindBillingResolutions, canonicalServicePeriod, planNextReportPeriod, type NextReportPeriodPlan } from "@workspace/practice/hub";
+import { bindBillingResolutions, canonicalServicePeriod, planNextReportPeriod, reconciliationServicePeriods, type NextReportPeriodPlan } from "@workspace/practice/hub";
 import { ImportDeclarationReview } from "./import-declaration-review";
 import { BillingResolutionReview } from "./billing-resolution-review";
 import { BillingCodeReview } from "./billing-code-review";
@@ -472,14 +472,19 @@ export default function LocalRetentionWorkspace({
 
   async function persistPeriod(history: StoredImportHistory, packageId: string, sourceIds: string[], plan: NextReportPeriodPlan, receipt: string, confirmedBatchThrough?: string) {
     if (plan.status !== "ready" || !plan.data || !plan.period || !history.declarations) return false;
-    setFeedback({ stage: "saving", detail: `Report rows are saved. Reconciling ${plan.period.start} through ${plan.period.end}.` });
+    const periods = reconciliationServicePeriods(plan.period.start, plan.period.end);
+    if (!periods.length) return false;
+    const ranges = periods.map(({ start, end }) => `${start} to ${end}`).join("; ");
+    const resultLabel = periods.length === 1 ? "1 reporting period reconciled" : `${periods.length} reporting periods reconciled`;
+    const resultSummary = `${resultLabel}: ${ranges}.`;
+    setFeedback({ stage: "saving", detail: `Report rows are saved. Reconciling ${ranges}.` });
     try {
       const saved = await customFetch<StoredImportHistory>("/api/practice-imports/declarations", { method: "PUT", body: JSON.stringify({
         expectedRevision: history.declarations.revision, confirmed: true, data: plan.data, nextPeriod: { packageId, sourceIds, teamId, confirmedBatchThrough },
       }) });
       applySavedHistory(saved);
-      setFeedback({ stage: "saved", detail: `${receipt} Reporting period ${plan.period.start} through ${plan.period.end} reconciled; ${plan.carryover.matched} prior-period rows matched without adding them again.` });
-      setStatus(`Saved and reconciled the full ${plan.period.start} through ${plan.period.end} report. Original rows and prior declarations are retained.`);
+      setFeedback({ stage: "saved", detail: `${receipt} ${resultSummary} ${plan.carryover.matched} prior-period rows matched without adding them again.` });
+      setStatus(`${resultSummary} Original rows and prior declarations are retained.`);
       return true;
     } catch (cause) {
       const unconfirmed = importFailureStage(true, cause instanceof ApiError ? cause.status : undefined) === "unconfirmed";
