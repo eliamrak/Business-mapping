@@ -1,3 +1,4 @@
+import { practiceReviewWorkspace } from "../lib/practice-review-access";
 import { createHash, randomUUID } from "node:crypto";
 import { Router } from "express";
 import { and, eq, getTableColumns, inArray, sql } from "drizzle-orm";
@@ -748,7 +749,8 @@ router.get("/practice-imports/capabilities", (_req, res) => {
 
 router.get("/practice-imports", async (_req, res) => {
   const { practiceId, accountId } = scope(res);
-  return res.json(await historyFor(practiceId, accountId));
+  const history = await historyFor(practiceId, accountId);
+  return res.json(res.locals.role === "audit_viewer" ? practiceReviewWorkspace(history) : history);
 });
 
 router.post("/practice-imports/package", async (req, res) => {

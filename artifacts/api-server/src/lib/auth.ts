@@ -9,6 +9,7 @@ import { eq } from "drizzle-orm";
 import { db, hubUsersTable } from "@workspace/db";
 import { z } from "@workspace/practice";
 import { logger } from "./logger";
+import { allowPracticeReviewRequest } from "./practice-review-access";
 
 const hash = (password: string) => {
   const salt = randomBytes(16).toString("hex");
@@ -88,6 +89,22 @@ export const requireAccess: RequestHandler = async (req, res, next) => {
   }
   res.locals.actor = actor;
   res.locals.role = role;
+  if (role === "audit_viewer") {
+    if (!allowPracticeReviewRequest(req.method, req.path, process.env.PRACTICE_AUDIT_VIEWER_ENABLED === "true")) {
+      return res.status(403).json({ error: "The review account is read-only and this route is outside its scope." });
+    }
+    try {
+      const identity = await clerkClient.users.getUser(auth.userId);
+      const primary = identity.primaryEmailAddress;
+      if (primary?.verification?.status !== "verified" || primary.emailAddress.toLowerCase() !== actor) {
+        return res.status(403).json({ error: "The Viewer requires a verified primary email that matches the invitation." });
+      }
+    } catch {
+      return res.status(503).json({ error: "Viewer identity could not be verified." });
+    }
+    res.set("Cache-Control", "no-store");
+    return next();
+  }
   if (
     role !== "owner" &&
     req.path !== "/auth/me" &&
@@ -99,7 +116,12 @@ export const requireAccess: RequestHandler = async (req, res, next) => {
   return next();
 };
 authRouter.get("/auth/me", requireAccess, (_req, res) =>
-  res.json({ actor: res.locals.actor, role: res.locals.role }),
+  res.json({
+    actor: res.locals.actor,
+    role: res.locals.role,
+    ...(res.locals.role === "owner" && process.env.PRACTICE_AUDIT_VIEWER_ENABLED === "true"
+      ? { auditViewerEnabled: true } : {}),
+  }),
 );
 authRouter.get("/auth/users", requireAccess, async (_req, res) => {
   if (res.locals.role !== "owner") return res.sendStatus(403);
@@ -121,22 +143,24 @@ authRouter.post("/auth/users", requireAccess, async (req, res) => {
     .object({
       email: z.email(),
       name: z.string().trim().min(1).max(100),
-      password: z.string().min(12).max(256),
-      role: z.enum(["owner", "data_entry"]),
+      password: z.string().min(12).max(256).optional(),
+      role: z.enum(["owner", "data_entry", "audit_viewer"]),
     })
     .safeParse(req.body);
-  if (!parsed.success)
+  if (!parsed.success || (parsed.data.role !== "audit_viewer" && !parsed.data.password))
     return res.status(400).json({
       error:
-        "Use a valid email, name, role and password of at least 12 characters.",
+        "Use a valid email, name, role and password of at least 12 characters (Google-only Viewer does not use a local password).",
     });
+  if (parsed.data.role === "audit_viewer" && process.env.PRACTICE_AUDIT_VIEWER_ENABLED !== "true")
+    return res.status(403).json({ error: "Read-only audit access is not enabled." });
   try {
     await db.insert(hubUsersTable).values({
       id: randomUUID(),
       email: parsed.data.email.toLowerCase(),
       name: parsed.data.name,
       role: parsed.data.role,
-      passwordHash: hash(parsed.data.password),
+      passwordHash: hash(parsed.data.role === "audit_viewer" ? randomBytes(32).toString("hex") : parsed.data.password!),
     });
     return res.status(201).json({ ok: true });
   } catch {

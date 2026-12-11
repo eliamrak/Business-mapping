@@ -681,6 +681,10 @@ export default function Settings(props: ViewProps) {
 }
 
 function AccessUsers() {
+  const access = useQuery({
+    queryKey: ["auth-me"],
+    queryFn: () => customFetch<{ role: string; auditViewerEnabled?: boolean }>("/api/auth/me"),
+  });
   const users = useQuery({
     queryKey: ["hub-users"],
     queryFn: () =>
@@ -705,7 +709,7 @@ function AccessUsers() {
     try {
       await customFetch("/api/auth/users", {
         method: "POST",
-        body: JSON.stringify({ email, name, role, password }),
+        body: JSON.stringify({ email, name, role, ...(role === "audit_viewer" ? {} : { password }) }),
       });
       setPassword("");
       setAdding(false);
@@ -749,9 +753,10 @@ function AccessUsers() {
             <select value={role} onChange={(e) => setRole(e.target.value)}>
               <option value="data_entry">Data entry</option>
               <option value="owner">Owner</option>
+              {access.data?.auditViewerEnabled && <option value="audit_viewer">Read-only Viewer (Google)</option>}
             </select>
           </label>
-          <label className="pr-field">
+          {role !== "audit_viewer" && <label className="pr-field">
             Initial password
             <input
               type="password"
@@ -761,7 +766,7 @@ function AccessUsers() {
               value={password}
               onChange={(e) => setPassword(e.target.value)}
             />
-          </label>
+          </label>}
           <button className="pr-button pr-primary">
             <UserPlus />
             Create account

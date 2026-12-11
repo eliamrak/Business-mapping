@@ -63,6 +63,9 @@ export default function Access({ children }: { children: ReactNode }) {
   }
 
   if (isSignedIn && me.data?.role === "data_entry") return <Entry />;
+  if (isSignedIn && me.data?.role === "audit_viewer") {
+    return <><div role="status" className="practice-theme" style={{position:"fixed",right:12,bottom:12,zIndex:21,pointerEvents:"none"}}>Read-only Viewer</div>{children}</>;
+  }
   if (isSignedIn) return <>{children}</>;
 
   return (

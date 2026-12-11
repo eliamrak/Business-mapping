@@ -1,3 +1,4 @@
+import { practiceReviewWorkspace } from "../lib/practice-review-access";
 import { Router } from "express";
 import { db } from "@workspace/db";
 import { scenariosTable, scenarioCliniciansTable, scenarioStaffMembersTable, staffMembersTable } from "@workspace/db";
@@ -64,7 +65,8 @@ async function toApiScenarioDetail(row: typeof scenariosTable.$inferSelect) {
 
 router.get("/scenarios", async (_req, res) => {
   const scenarios = await db.select().from(scenariosTable).orderBy(scenariosTable.createdAt);
-  res.json(scenarios.map(toApiScenario));
+  const data = scenarios.map(toApiScenario);
+  res.json(res.locals.role === "audit_viewer" ? practiceReviewWorkspace(data) : data);
 });
 
 router.post("/scenarios", async (req, res) => {

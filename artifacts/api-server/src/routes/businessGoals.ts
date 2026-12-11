@@ -1,3 +1,4 @@
+import { practiceReviewWorkspace } from "../lib/practice-review-access";
 import { Router } from "express";
 import { db } from "@workspace/db";
 import { businessGoalsTable } from "@workspace/db";
@@ -27,7 +28,8 @@ function toApiGoal(row: typeof businessGoalsTable.$inferSelect) {
 
 router.get("/business-goals", async (_req, res) => {
   const goals = await db.select().from(businessGoalsTable).orderBy(businessGoalsTable.createdAt);
-  res.json(goals.map(toApiGoal));
+  const data = goals.map(toApiGoal);
+  res.json(res.locals.role === "audit_viewer" ? practiceReviewWorkspace(data) : data);
 });
 
 router.post("/business-goals", async (req, res) => {

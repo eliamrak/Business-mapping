@@ -1,3 +1,4 @@
+import { practiceReviewContext, practiceReviewWorkspace } from "../lib/practice-review-access";
 import { Router, type RequestHandler } from "express";
 import { createHash, randomUUID } from "node:crypto";
 import { eq, and, desc, sql } from "drizzle-orm";
@@ -121,7 +122,12 @@ function protectHistory(previous: Workspace, next: Workspace) {
   if (errors.length) throw new Error(errors.join(" "));
 }
 
-router.get("/hub", async (_req, res) => res.json(await current()));
+router.get("/hub", async (_req, res) => {
+  const snapshot = await current();
+  return res.json(res.locals.role === "audit_viewer"
+    ? { ...snapshot, data: practiceReviewWorkspace(snapshot.data) }
+    : snapshot);
+});
 router.get("/hub/entry", async (_req, res) => {
   const snapshot = await current();
   const clinicians = await db
@@ -236,14 +242,15 @@ router.get("/hub/context", async (_req, res) => {
   const clinicians = await db.select().from(cliniciansTable),
     staff = await db.select().from(staffMembersTable),
     sessions = await db.select().from(sessionRecordsTable);
-  return res.json({
+  const context = {
     clinicians: clinicians.map(numeric),
     staff: staff.map(numeric),
     sessions: sessions.map((r) => ({
       ...r,
       updatedAt: r.updatedAt.toISOString(),
     })),
-  });
+  };
+  return res.json(res.locals.role === "audit_viewer" ? practiceReviewContext(context) : context);
 });
 const saveWorkspace: RequestHandler = async (req, res) => {
   const parsed = writeSchema.safeParse(req.body);
