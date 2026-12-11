@@ -14,14 +14,16 @@ export default function Access({ children }: { children: ReactNode }) {
   }
 
   const { isLoaded, isSignedIn } = useAuth();
+  const workflowViewer = new URLSearchParams(window.location.search).get("review") === "workflow";
+  const checking = workflowViewer || (isLoaded && !!isSignedIn);
   const me = useQuery({
-    queryKey: ["auth-me"],
+    queryKey: [workflowViewer ? "workflow-viewer-auth-me" : "auth-me"],
     queryFn: () => customFetch<{ actor: string; role: string }>("/api/auth/me"),
-    enabled: isLoaded && !!isSignedIn,
+    enabled: checking,
     retry: false,
   });
 
-  if (!isLoaded) {
+  if (!isLoaded && !workflowViewer) {
     return (
       <main className="practice-theme hub-login" data-appearance="light">
         <div>
@@ -33,7 +35,7 @@ export default function Access({ children }: { children: ReactNode }) {
     );
   }
 
-  if (isSignedIn && me.isPending) {
+  if (checking && me.isPending) {
     return (
       <main className="practice-theme hub-login" data-appearance="light">
         <div>
@@ -45,8 +47,8 @@ export default function Access({ children }: { children: ReactNode }) {
     );
   }
 
-  if (isSignedIn && me.isError) {
-    const accessDenied = me.error instanceof ApiError && me.error.status === 403;
+  if ((checking && me.isError) || (workflowViewer && me.data?.role !== "audit_viewer")) {
+    const accessDenied = workflowViewer || (me.error instanceof ApiError && me.error.status === 403);
     return (
       <main className="practice-theme hub-login" data-appearance="light">
         <div>
@@ -63,7 +65,7 @@ export default function Access({ children }: { children: ReactNode }) {
   }
 
   if (isSignedIn && me.data?.role === "data_entry") return <Entry />;
-  if (isSignedIn && me.data?.role === "audit_viewer") {
+  if (checking && me.data?.role === "audit_viewer") {
     return <><div role="status" className="practice-theme" style={{position:"fixed",right:12,bottom:12,zIndex:21,pointerEvents:"none"}}>Read-only Viewer</div>{children}</>;
   }
   if (isSignedIn) return <>{children}</>;
