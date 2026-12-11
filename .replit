@@ -38,6 +38,8 @@ externalPort = 23894
 
 [userenv.shared]
 PRACTICE_AUDIT_VIEWER_ENABLED = "true"
+PRACTICE_WORKFLOW_VIEWER_ENABLED = "true"
+PRACTICE_WORKFLOW_VIEWER_EMAIL = "reachmylohere@gmail.com"
 EMC_OWNER_EMAIL = "eliam@emcounseling.org"
 
 [nix]
