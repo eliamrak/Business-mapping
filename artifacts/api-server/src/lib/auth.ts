@@ -10,6 +10,7 @@ import { db, hubUsersTable } from "@workspace/db";
 import { z } from "@workspace/practice";
 import { logger } from "./logger";
 import { allowPracticeReviewRequest } from "./practice-review-access";
+import { WORKFLOW_VIEWER_HEADER, WORKFLOW_VIEWER_HOST, verifiedViewerWorkflow } from "./workflow-viewer";
 
 const hash = (password: string) => {
   const salt = randomBytes(16).toString("hex");
@@ -22,6 +23,33 @@ authRouter.get("/auth/status", (_req, res) =>
 );
 
 export const requireAccess: RequestHandler = async (req, res, next) => {
+  // This short-lived GitHub credential is separate from Clerk login. It maps only
+  // to the existing Viewer and is checked against the same live read allowlist.
+  const workflowIdentity = req.get(WORKFLOW_VIEWER_HEADER);
+  if (workflowIdentity !== undefined) {
+    res.set("Cache-Control", "no-store");
+    const email = process.env.PRACTICE_WORKFLOW_VIEWER_EMAIL?.trim().toLowerCase();
+    const owner = process.env.EMC_OWNER_EMAIL?.trim().toLowerCase();
+    if (process.env.PRACTICE_WORKFLOW_VIEWER_ENABLED !== "true" ||
+      req.hostname.toLowerCase() !== WORKFLOW_VIEWER_HOST || !email || !owner || email === owner ||
+      !allowPracticeReviewRequest(req.method, req.path, process.env.PRACTICE_AUDIT_VIEWER_ENABLED === "true") ||
+      !await verifiedViewerWorkflow(workflowIdentity)) {
+      return res.status(403).json({ error: "This workflow is not authorized for this Viewer action." });
+    }
+    try {
+      const [account] = await db.select({ role: hubUsersTable.role, disabled: hubUsersTable.disabled })
+        .from(hubUsersTable).where(eq(hubUsersTable.email, email));
+      if (account?.role !== "audit_viewer" || account.disabled !== 0) {
+        return res.status(403).json({ error: "The Practice Viewer is not active." });
+      }
+      res.locals.actor = email;
+      res.locals.role = "audit_viewer";
+      return next();
+    } catch {
+      return res.status(503).json({ error: "Could not verify the Practice Viewer." });
+    }
+  }
+
   if (
     req.path === "/healthz" ||
     (req.method === "GET" && /^\/clinicians\/by-token\/[^/]+$/.test(req.path))
