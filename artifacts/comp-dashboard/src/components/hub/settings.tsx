@@ -669,6 +669,7 @@ export default function Settings(props: ViewProps) {
             <LogOut />
             Sign out
           </button>
+          <ViewerAccountAccess />
         </>
       )}
       {error && (
@@ -680,11 +681,19 @@ export default function Settings(props: ViewProps) {
   );
 }
 
-function AccessUsers() {
-  const access = useQuery({
+function ViewerAccountAccess() {
+  const { data } = useQuery({
     queryKey: ["auth-me"],
     queryFn: () => customFetch<{ role: string; auditViewerEnabled?: boolean }>("/api/auth/me"),
   });
+  if (data?.role !== "owner") return null;
+  if (!data.auditViewerEnabled) {
+    return <p className="hub-muted">Read-only Viewer access is not enabled.</p>;
+  }
+  return <ViewerAccounts />;
+}
+
+function ViewerAccounts() {
   const users = useQuery({
     queryKey: ["hub-users"],
     queryFn: () =>
@@ -701,23 +710,26 @@ function AccessUsers() {
   const [adding, setAdding] = useState(false),
     [email, setEmail] = useState(""),
     [name, setName] = useState(""),
-    [role, setRole] = useState("data_entry"),
-    [password, setPassword] = useState(""),
+    [saving, setSaving] = useState(false),
     [error, setError] = useState("");
   async function create(e: React.FormEvent) {
     e.preventDefault();
+    if (saving) return;
+    setError("");
+    setSaving(true);
     try {
       await customFetch("/api/auth/users", {
         method: "POST",
-        body: JSON.stringify({ email, name, role, ...(role === "audit_viewer" ? {} : { password }) }),
+        body: JSON.stringify({ email: email.trim(), name: name.trim(), role: "audit_viewer" }),
       });
-      setPassword("");
+      setName("");
+      setEmail("");
       setAdding(false);
       await users.refetch();
     } catch {
-      setError(
-        "Account was not created. Check the email and use a password of at least 12 characters.",
-      );
+      setError("Viewer wasn’t added. Check the address and whether it already has an account.");
+    } finally {
+      setSaving(false);
     }
   }
   return (
@@ -748,28 +760,10 @@ function AccessUsers() {
               onChange={(e) => setEmail(e.target.value)}
             />
           </label>
-          <label className="pr-field">
-            Role
-            <select value={role} onChange={(e) => setRole(e.target.value)}>
-              <option value="data_entry">Data entry</option>
-              <option value="owner">Owner</option>
-              {access.data?.auditViewerEnabled && <option value="audit_viewer">Read-only Viewer (Google)</option>}
-            </select>
-          </label>
-          {role !== "audit_viewer" && <label className="pr-field">
-            Initial password
-            <input
-              type="password"
-              minLength={12}
-              autoComplete="new-password"
-              required
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-            />
-          </label>}
-          <button className="pr-button pr-primary">
+          <p className="hub-muted">Read-only Viewer (Google). No Practice password is needed.</p>
+          <button className="pr-button pr-primary" disabled={saving}>
             <UserPlus />
-            Create account
+            {saving ? "Adding viewer…" : "Add read-only Viewer"}
           </button>
         </form>
       )}
@@ -789,11 +783,11 @@ function AccessUsers() {
             </tr>
           </thead>
           <tbody>
-            {users.data?.map((user) => (
+            {users.data?.filter((user) => user.role === "audit_viewer").map((user) => (
               <tr key={user.id}>
                 <td>{user.name}</td>
                 <td>{user.email}</td>
-                <td>{user.role}</td>
+                <td>Read-only Viewer (Google)</td>
                 <td>
                   <button
                     className="pr-button"
