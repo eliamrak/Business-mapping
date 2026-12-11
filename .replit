@@ -37,6 +37,7 @@ externalPort = 23894
 [userenv]
 
 [userenv.shared]
+PRACTICE_AUDIT_VIEWER_ENABLED = "true"
 EMC_OWNER_EMAIL = "eliam@emcounseling.org"
 
 [nix]
