@@ -1,4 +1,4 @@
-import { createPublicKey, verify as verifySignature, type JsonWebKey } from "node:crypto";
+import { createPublicKey, verify as verifySignature } from "node:crypto";
 
 export const WORKFLOW_VIEWER_HEADER = "x-practice-workflow-identity";
 export const WORKFLOW_VIEWER_HOST = "compensation-calculater-app.replit.app";
@@ -15,7 +15,7 @@ const POLICY = {
   event_name: "workflow_dispatch",
   run_attempt: "1",
 };
-type Jwk = JsonWebKey & { kid?: string; alg?: string; use?: string };
+type Jwk = { kty?: string; n?: string; e?: string; kid?: string; alg?: string; use?: string };
 let cached: { until: number; keys: Jwk[] } | undefined;
 let pending: Promise<Jwk[]> | undefined;
 async function keysFromGitHub(): Promise<Jwk[]> {
