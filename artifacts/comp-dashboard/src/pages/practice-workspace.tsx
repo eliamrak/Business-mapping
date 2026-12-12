@@ -2268,11 +2268,12 @@ export default function PracticeWorkspace() {
     id: string,
     patch: Record<string, unknown>,
   ) {
-    if (!workspace) return;
+    const current = collection === "kpis" ? storedWorkspace : workspace;
+    if (!current) return;
     await saveWorkspace(
       {
-        ...workspace,
-        [collection]: workspace[collection].map((r) =>
+        ...current,
+        [collection]: current[collection].map((r) =>
           r.id === id ? { ...r, ...patch } : r,
         ),
       },
@@ -8865,9 +8866,11 @@ export default function PracticeWorkspace() {
           theme="light"
           onClose={() => setEditor(null)}
           onSave={async (record, corrections) => {
-            const list = workspace[editor.collection];
+            const current = editor.collection === "kpis" ? storedWorkspace : workspace;
+            if (!current) throw new Error("Practice data is still loading.");
+            const list = current[editor.collection];
             let next = {
-              ...workspace,
+              ...current,
               [editor.collection]: list.some((r) => r.id === record.id)
                 ? list.map((r) => (r.id === record.id ? record : r))
                 : [...list, record],
@@ -8893,6 +8896,8 @@ export default function PracticeWorkspace() {
         <SettingsEditor
           section={settings}
           workspace={workspace}
+          savedForecastPace={storedWorkspace?.settings}
+          estimatedWeeklyPace={resolved?.inherited.sessionPace ? workspace.settings.baselineWeeklySessions : null}
           context={context}
           theme="light"
           onClose={() => setSettings(null)}
