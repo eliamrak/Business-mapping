@@ -129,6 +129,8 @@ const settingsFields: Record<string, Field[]> = {
 export function SettingsEditor({
   section,
   workspace,
+  savedForecastPace,
+  estimatedWeeklyPace,
   context,
   theme,
   onSave,
@@ -136,15 +138,25 @@ export function SettingsEditor({
 }: {
   section: string;
   workspace: Workspace;
+  savedForecastPace?: Pick<Workspace["settings"], "baselineMode" | "baselineWeeklySessions">;
+  estimatedWeeklyPace?: number | null;
   context: Context;
   theme: string;
   onSave: (data: Workspace) => Promise<void>;
   onClose: () => void;
 }) {
-  const [draft, setDraft] = useState(workspace.settings),
+  const initialSettings =
+    section === "forecast" && savedForecastPace
+      ? {
+          ...workspace.settings,
+          baselineMode: savedForecastPace.baselineMode,
+          baselineWeeklySessions: savedForecastPace.baselineWeeklySessions,
+        }
+      : workspace.settings;
+  const [draft, setDraft] = useState(initialSettings),
     [error, setError] = useState(""),
     [saving, setSaving] = useState(false);
-  const dirty = JSON.stringify(draft) !== JSON.stringify(workspace.settings);
+  const dirty = JSON.stringify(draft) !== JSON.stringify(initialSettings);
   useUnsaved(dirty);
   const close = () => {
     if (!saving && (!dirty || window.confirm("Discard unsaved settings?")))
@@ -369,6 +381,16 @@ export function SettingsEditor({
                     </span>
                   </label>
                 </div>
+                {paceChoice === "historical" &&
+                  estimatedWeeklyPace != null &&
+                  draft.teamId === workspace.settings.teamId && (
+                    <p role="note">
+                      Until this team has recorded sessions, the forecast uses a
+                      temporary estimate of {estimatedWeeklyPace.toLocaleString()} sessions
+                      per week from clinicians’ desired sessions. Your saved
+                      choice is still Recent completed sessions.
+                    </p>
+                  )}
                 {paceChoice === "custom" && (
                   <div className="hub-forecast-inline-field">
                     {field(
