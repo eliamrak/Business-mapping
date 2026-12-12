@@ -138,7 +138,7 @@ export function ReviewedGrowthPanel({
                     ),
                   ],
                   [
-                    "First-observed starts",
+                    "Starts in months with lead totals",
                     ...model.families.map((f) => number(f.starts)),
                   ],
                   [
