@@ -59,6 +59,11 @@ function sectionY(doc: jsPDF) {
   return (doc as jsPDF & { lastAutoTable: { finalY: number } }).lastAutoTable?.finalY ?? 0;
 }
 
+function nextReportSectionY(doc: jsPDF, firstSectionY: number) {
+  const previousTableEnd = sectionY(doc);
+  return previousTableEnd > 0 ? previousTableEnd + 8 : firstSectionY;
+}
+
 function useScenarioForExport(id: number | null) {
   return useGetScenario(id ?? 0, { query: { queryKey: getGetScenarioQueryKey(id ?? 0), enabled: id !== null && id > 0 } });
 }
@@ -107,7 +112,7 @@ export default function PDFExportTab() {
           const linkedGoal = goals?.[0];
           const gap = calculateCurrentRealityGap(currentReality, linkedGoal);
 
-          const y = sectionY(doc) + 8;
+          const y = nextReportSectionY(doc, startY);
           addSectionTitle(doc, "Current Reality — Practice Overview", y);
           autoTable(doc, {
             startY: y + 4,
@@ -201,7 +206,7 @@ export default function PDFExportTab() {
         }
 
         if (clinicians && clinicians.length > 0) {
-          const y = sectionY(doc) + 8;
+          const y = nextReportSectionY(doc, startY);
           if (y > 240) doc.addPage();
           const titleY = y > 240 ? 28 : y;
           addSectionTitle(doc, "Clinician Compensation Summary", titleY);
@@ -225,7 +230,7 @@ export default function PDFExportTab() {
         }
 
         if (staffMembers && staffMembers.length > 0) {
-          const y = sectionY(doc) + 8;
+          const y = nextReportSectionY(doc, startY);
           if (y > 240) doc.addPage();
           const titleY = y > 240 ? 28 : y;
           addSectionTitle(doc, "Non-Clinical Staff Cost Summary", titleY);
@@ -361,7 +366,7 @@ export default function PDFExportTab() {
         }
 
         if (currentReality) {
-          const y = sectionY(doc) + 8;
+          const y = nextReportSectionY(doc, startY);
           addSectionTitle(doc, "Current Practice Financials", y);
           autoTable(doc, {
             startY: y + 4,
@@ -393,7 +398,7 @@ export default function PDFExportTab() {
         }
 
         if (clinicians && clinicians.length > 0) {
-          const y = sectionY(doc) + 8;
+          const y = nextReportSectionY(doc, startY);
           if (y > 220) doc.addPage();
           const titleY = y > 220 ? 28 : y;
 

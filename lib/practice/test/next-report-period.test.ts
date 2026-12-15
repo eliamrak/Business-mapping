@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { planNextReportPeriod, type StructuralReportRow, type StructuralSnapshot } from "../src/hub/next-report-period.ts";
+import { planNextReportPeriod, reconciliationServicePeriods, type StructuralReportRow, type StructuralSnapshot } from "../src/hub/next-report-period.ts";
 import type { ImportDeclarations } from "../src/hub/import-declarations.ts";
 import { prepareBillingChargeResolution } from "../src/hub/billing-evidence.ts";
 import { billingChargeResolutionSchema, type BillingChargeResolution } from "../src/hub/billing-resolution.ts";
@@ -45,6 +45,61 @@ test("Oct 12 frozen sets imply Oct 7 fully ended, then Oct 8-21 with Oct 22 payd
     ["2026-09-10", "2026-10-21", [ids.oldAttendance, ids.attendance]],
     ["2026-09-10", "2026-10-21", [ids.oldBilling, ids.billing]],
   ]);
+});
+
+function twoPeriodBatch() {
+  const f = fixture();
+  f.today = "2026-12-02";
+  f.storedDeclarations.confirmedAt = "2026-10-22T10:00:00Z";
+  for (const set of f.storedDeclarations.data.sourceSets) set.end = "2026-10-21";
+  for (const i of [2, 3]) f.snapshots[i] = {
+    ...f.snapshots[i], importedAt: "2026-12-02T18:35:04Z",
+    coverageStart: "2026-10-22", coverageEnd: "2026-11-18",
+    rows: [row("first", "2026-10-22"), row("second", "2026-11-05"), row("last", "2026-11-18")],
+  };
+  return f;
+}
+
+test("a saved two-period file can reconcile together after explicit coverage confirmation", () => {
+  const f = twoPeriodBatch(), before = structuredClone(f);
+  const waiting = blocked(f, /confirm that both full reports/i);
+  assert.equal(waiting.reviewBatchThrough, "2026-11-18");
+  const plan = planNextReportPeriod({ ...f, confirmedBatchThrough: "2026-11-18" });
+  assert.equal(plan.status, "ready", plan.reasons.join(" "));
+  assert.deepEqual(plan.period, { start: "2026-10-22", end: "2026-11-18", payDate: "2026-11-19" });
+  assert.deepEqual(reconciliationServicePeriods(plan.period!.start, plan.period!.end), [
+    { start: "2026-10-22", end: "2026-11-04", payDate: "2026-11-05" },
+    { start: "2026-11-05", end: "2026-11-18", payDate: "2026-11-19" },
+  ]);
+  assert.deepEqual(plan.data!.sourceSets.slice(0, 2), f.storedDeclarations.data.sourceSets);
+  assert.ok(plan.data!.sourceSets.slice(2).every(set => set.end === "2026-11-18"));
+  assert.equal(planNextReportPeriod({ ...f, confirmedBatchThrough: "2026-12-02" }).status, "blocked");
+  assert.deepEqual(f, before);
+  assert.equal(planNextReportPeriod({ ...f, storedDeclarations: {
+    revision: 2, confirmedAt: "2026-12-02T19:00:00Z", data: plan.data!,
+  } }).status, "up-to-date");
+});
+
+test("explicit source date ranges reconcile both periods without a separate confirmation", () => {
+  const f = twoPeriodBatch();
+  const proof = { start: "2026-10-22", end: "2026-11-18", complete: true } as const;
+  for (const i of [2, 3]) f.snapshots[i] = { ...f.snapshots[i], reportCoverage: proof };
+  assert.equal(planNextReportPeriod(f).status, "ready");
+  f.snapshots[3] = { ...f.snapshots[3], reportCoverage: null };
+  assert.equal(planNextReportPeriod(f).status, "blocked");
+  f.snapshots[3] = { ...f.snapshots[3], reportCoverage: proof, coverageEnd: "2026-11-19",
+    rows: [...f.snapshots[3].rows, row("unfinished", "2026-11-19")] };
+  assert.equal(planNextReportPeriod(f).status, "blocked");
+  assert.equal(planNextReportPeriod(f).reviewBatchThrough, undefined);
+});
+
+test("confirmed batch still blocks conflicting repeat rows in the second period", () => {
+  const f = twoPeriodBatch();
+  changeRows(f, 3, rows => [...rows, { ...row("second", "2026-11-05", "changed-fee"), totalFeeCharged: 150 }]);
+  const plan = planNextReportPeriod({ ...f, confirmedBatchThrough: "2026-11-18" });
+  assert.equal(plan.status, "blocked");
+  assert.equal(plan.data, undefined);
+  assert.match(plan.reasons.join(" "), /billing/i);
 });
 
 function historicalAttendanceFixture() {

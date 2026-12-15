@@ -424,15 +424,16 @@ export default function TeamBuilderTab({ teamId, workingMonth, currentPractice =
   const handleSaveStaff = (form: StaffForm) => {
     if (!editStaff) return;
     setStaffSaving(true);
+    const payModeChanged = form.payMode !== staffToForm(editStaff).payMode;
     updateStaff.mutate({
       id: editStaff.id,
       data: {
         label: form.label,
         roleType: form.roleType,
         classification: form.classification,
-        annualSalary: form.payMode === "salary" ? (form.annualSalary ?? undefined) : undefined,
-        hourlyRate: form.payMode === "hourly" ? (form.hourlyRate ?? undefined) : undefined,
-        hoursPerWeek: form.payMode === "hourly" ? (form.hoursPerWeek ?? undefined) : undefined,
+        annualSalary: form.payMode === "salary" ? (form.annualSalary ?? undefined) : payModeChanged ? null : undefined,
+        hourlyRate: form.payMode === "hourly" ? (form.hourlyRate ?? undefined) : payModeChanged ? null : undefined,
+        hoursPerWeek: form.payMode === "hourly" ? (form.hoursPerWeek ?? undefined) : payModeChanged ? null : undefined,
         weeksPerYear: form.weeksPerYear,
         w2EmployerFicaPct: form.w2EmployerFicaPct,
         futaSutaPct: form.futaSutaPct,
